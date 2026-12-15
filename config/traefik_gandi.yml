@@ -89,7 +89,7 @@
         labels:
           traefik.enable: "true"
           traefik.http.routers.traefik.entrypoints: "websecure"
-          traefik.http.routers.traefik.rule: "Host(`cache-traefik.teganet.eu`)"
+          traefik.http.routers.traefik.rule: "Host(`cache-traefik.example.org`)"
           traefik.http.routers.traefik.tls: "true"
           traefik.http.routers.traefik.tls.certresolver: "letsencrypt"
           traefik.http.routers.traefik.tls.domains[0].main: "{{ hostvars[inventory_hostname]['dns_name'] }}"
