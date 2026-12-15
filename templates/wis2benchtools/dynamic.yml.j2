@@ -1,0 +1,14 @@
+# Managed by Ansible
+http:
+  routers:
+    wis2benchtools:
+      entryPoints: [websecure]
+      rule: "PathPrefix(`/wis2tools/`)"
+      service: wis2benchtools
+      middlewares: [auth@file]
+      tls: {}
+  services:
+    wis2benchtools:
+      loadBalancer:
+        servers:
+          - url: "http://wis2benchtools:1880"

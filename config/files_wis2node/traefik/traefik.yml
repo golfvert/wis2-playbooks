@@ -5,9 +5,6 @@ global:
 api:
   dashboard: true
 
-pilot:
-  dashboard: false
-
 log:
   level: INFO
 

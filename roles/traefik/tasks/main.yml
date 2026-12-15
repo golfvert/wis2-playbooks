@@ -1,0 +1,41 @@
+# Needs python3 + bcrypt on the control machine (pip install bcrypt).
+# The salt is derived from the password, so the rendered hash only changes when the password does.
+- name: Hash the basic-auth passwords
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -c
+      - >-
+        import bcrypt, hashlib, os;
+        pw = os.environ['PW'].encode();
+        print(bcrypt.hashpw(pw, b'$2b$12$' + (hashlib.sha256(pw).hexdigest()[:21] + 'e').encode()).decode())
+  environment:
+    PW: "{{ item.value }}"
+  loop: "{{ {'auth': traefik_password, 'auth_prometheus': prometheus_password} | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  delegate_to: localhost
+  become: false
+  changed_when: false
+  no_log: true
+  register: traefik_hashes
+
+- name: Keep the hashes
+  ansible.builtin.set_fact:
+    traefik_basic_auth: "{{ dict(traefik_hashes.results | map(attribute='item.key') | zip(traefik_hashes.results | map(attribute='stdout'))) }}"
+  no_log: true
+
+- name: Deploy Traefik
+  ansible.builtin.import_role:
+    name: compose_service
+  vars:
+    svc:
+      name: traefik
+      traefik: true
+      dirs: [dynamic]
+      env: "{{ traefik_dns_env[traefik_dns_provider] }}"
+      ensure_files:
+        - { path: acme.json, mode: "0600" }
+      templates:
+        - { src: traefik.yml.j2, dest: traefik.yml }
+        - { src: global.yml.j2, dest: dynamic/global.yml, restart: false }

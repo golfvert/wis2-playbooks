@@ -1,0 +1,17 @@
+- name: Make sure the wis2node data directory exists (served by Caddy)
+  ansible.builtin.file:
+    path: "{{ docker_user_home }}/wis2node"
+    state: directory
+    owner: "{{ docker_user }}"
+    group: "{{ docker_user }}"
+    mode: "0755"
+
+- name: Deploy Caddy
+  ansible.builtin.import_role:
+    name: compose_service
+  vars:
+    svc:
+      name: caddy
+      traefik: true
+      templates:
+        - { src: Caddyfile.j2, dest: Caddyfile }

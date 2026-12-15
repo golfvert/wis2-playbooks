@@ -1,0 +1,14 @@
+services:
+  caddy:
+    image: {{ caddy_image }}:{{ caddy_version }}
+    container_name: caddy
+    restart: unless-stopped
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile
+      - {{ docker_user_home }}/wis2node/files:/srv/files:ro
+    networks:
+      - {{ docker_network_name }}
+
+networks:
+  {{ docker_network_name }}:
+    external: true

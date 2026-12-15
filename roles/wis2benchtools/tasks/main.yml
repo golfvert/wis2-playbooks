@@ -1,0 +1,9 @@
+- name: Deploy wis2benchtools
+  ansible.builtin.import_role:
+    name: compose_service
+  vars:
+    svc:
+      name: wis2benchtools
+      traefik: true
+      env:
+        MQTT_CONFIG_PASSWORD: "{{ trigger_broker_password }}"

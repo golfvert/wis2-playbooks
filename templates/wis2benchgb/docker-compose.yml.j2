@@ -1,0 +1,22 @@
+services:
+{% for centre_id in wis2benchgb_centre_ids %}
+  wis2benchgb_{{ loop.index }}:
+    image: {{ wis2benchgb_image }}:{{ wis2benchgb_version }}
+    container_name: wis2benchgb_{{ loop.index }}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      TZ: Europe/Paris
+      MQTT_CONFIG_BROKER: "{{ trigger_broker_address }}"
+      MQTT_CONFIG_USERNAME: "{{ trigger_broker_user }}"
+      MQTT_CONFIG_TOPIC: "config/a/wis2/#"
+      MQTT_PUB_BROKER: "mqtt://{{ emqx_container_name }}"
+      MQTT_PUB_USERNAME: "{{ emqx_superuser }}"
+      CENTRE_ID: "{{ centre_id }}"
+    networks:
+      - {{ docker_network_name }}
+{% endfor %}
+
+networks:
+  {{ docker_network_name }}:
+    external: true

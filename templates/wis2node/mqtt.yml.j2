@@ -1,0 +1,9 @@
+mqtt:
+  internal:
+    broker: mqtt://{{ emqx_container_name }}
+    username: {{ emqx_superuser }}
+    password: {{ emqx_superuser_password }}
+  scenario:
+    broker: {{ trigger_broker_address }}
+    username: {{ trigger_broker_user }}
+    password: {{ trigger_broker_password }}

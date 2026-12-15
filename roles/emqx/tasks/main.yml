@@ -1,0 +1,66 @@
+# Users, ACL and authentication are file based (templates/emqx/*): no REST calls.
+# The user file is only imported into an empty database; to apply changes run with -e emqx_wipe_data=true.
+- name: Wipe the EMQX state
+  when: emqx_wipe_data | bool
+  block:
+    - name: Stop the project
+      become_user: "{{ docker_user }}"
+      ansible.builtin.command: "docker compose -f {{ docker_user_home }}/emqx/docker-compose.yml down"
+      register: emqx_down
+      failed_when: false
+      changed_when: emqx_down.rc == 0
+
+    - name: Remove the data directory
+      ansible.builtin.file:
+        path: "{{ docker_user_home }}/emqx/data"
+        state: absent
+
+- name: Prepare the cluster secrets
+  when: emqx_cluster | bool
+  block:
+    - name: Shared Erlang cookie (persisted next to the playbook, gitignored)
+      run_once: true
+      delegate_to: localhost
+      become: false
+      no_log: true
+      ansible.builtin.set_fact:
+        emqx_erlang_cookie: "{{ lookup('password', playbook_dir + '/.emqx_erlang_cookie length=64 chars=ascii_letters,digits') }}"
+
+    - name: Check the licence file (EMQX >= 5.9 needs one to cluster)
+      when: emqx_version is version('5.9', '>=')
+      block:
+        - name: Look for the licence file
+          delegate_to: localhost
+          become: false
+          run_once: true
+          ansible.builtin.stat:
+            path: "{{ emqx_local_licence_file }}"
+          register: emqx_licence_stat
+
+        - name: Require the licence file
+          run_once: true
+          ansible.builtin.assert:
+            that: emqx_licence_stat.stat.exists
+            fail_msg: "EMQX {{ emqx_version }} clustering needs {{ emqx_local_licence_file }}"
+
+        - name: Read the licence key
+          no_log: true
+          ansible.builtin.set_fact:
+            emqx_license_key: "{{ lookup('file', emqx_local_licence_file) | trim }}"
+
+- name: Deploy EMQX
+  ansible.builtin.import_role:
+    name: compose_service
+  vars:
+    svc:
+      name: emqx
+      traefik: true
+      dirs: [conf, data, log]
+      env: >-
+        {{ {'EMQX_DASHBOARD__DEFAULT_PASSWORD': emqx_admin_password}
+           | combine({'EMQX_NODE__COOKIE': emqx_erlang_cookie} if emqx_cluster | bool else {})
+           | combine({'EMQX_LICENSE__KEY': emqx_license_key} if emqx_license_key is defined else {}) }}
+      templates:
+        - { src: base.hocon.j2, dest: conf/base.hocon, mode: "0640" }
+        - { src: acl.conf.j2, dest: conf/acl.conf, mode: "0640" }
+        - { src: authn_users.csv.j2, dest: conf/authn_users.csv, mode: "0640" }

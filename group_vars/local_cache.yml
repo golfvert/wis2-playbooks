@@ -1,0 +1,18 @@
+installation_type: local_cache
+services: [docker, gb_config, traefik, redis, emqx, prometheus]
+
+redis_cluster: true
+redis_nodes:
+  - { name: redis-node-0, port: 6379 }
+  - { name: redis-node-1, port: 6379 }
+  - { name: redis-node-2, port: 6379 }
+
+traefik_dns_provider: gandiv5
+traefik_dashboard_rule: "Host(`cache-traefik.teganet.eu`)"
+local_cache_id: eu-teganet-local-cache
+gb_config_env_files:
+  local_cache.env:
+    MQTT_PUB_BROKER: "mqtt://{{ emqx_container_name }}"
+    MQTT_PUB_USERNAME: "{{ emqx_superuser }}"
+    MQTT_PUB_PASSWORD: "{{ emqx_superuser_password }}"
+    LOCAL_CACHE_ID: "{{ local_cache_id }}"

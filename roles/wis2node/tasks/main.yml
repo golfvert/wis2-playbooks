@@ -1,0 +1,11 @@
+- name: Deploy wis2node
+  ansible.builtin.import_role:
+    name: compose_service
+  vars:
+    svc:
+      name: wis2node
+      traefik: true
+      dirs: [configuration]
+      templates:
+        - { src: configuration.yml.j2, dest: configuration/configuration.yml }
+        - { src: mqtt.yml.j2, dest: configuration/mqtt.yml, mode: "0640" }

@@ -1,0 +1,15 @@
+services:
+  wis2node:
+    image: {{ wis2node_image }}:{{ wis2node_version }}
+    container_name: wis2node
+    user: "{{ docker_uid }}:{{ docker_group_gid }}"
+    restart: unless-stopped
+    volumes:
+      - .:/storage
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - {{ docker_network_name }}
+
+networks:
+  {{ docker_network_name }}:
+    external: true

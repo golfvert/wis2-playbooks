@@ -1,0 +1,10 @@
+installation_type: wis2node
+services: [docker, traefik, redis, emqx, caddy, wis2node, wis2benchtools, wis2benchgb]
+
+# Centre ids are derived from the host's DNS name test-node-<N>.
+test_node_number: "{{ dns_name | regex_search('test-node-(\\d+)', '\\1') | first | int }}"
+wis2node_centre_id: "{{ test_node_number | int + 10 }}"
+wis2benchtools_centre_id: "{{ test_node_number | int + 999 }}"
+wis2benchgb_centre_ids:
+  - "{{ (test_node_number | int - 1) * 40 + 100 }}"
+  - "{{ (test_node_number | int - 1) * 40 + 120 }}"

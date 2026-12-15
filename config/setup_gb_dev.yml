@@ -168,11 +168,6 @@
         src: "{{ config_src_path }}/add_wis2node.sh"
         dest: "{{ docker_user_home }}/config/add_wis2node.sh"
 
-    - name: Ensure acme.json is rw-- only for docker_user
-      ansible.builtin.file:
-        path: "{{ docker_user_home }}/traefik/acme.json"
-        mode: '0600'
-        
     - name: Gather OS info
       ansible.builtin.setup:
         gather_subset:
@@ -233,19 +228,11 @@
       ansible.builtin.set_fact:
         prometheus_user_password: "{{ prometheus_user }}:{{ bcrypt_prometheus_result.stdout }}"
 
-    - name: Set src value for traefik into a new variable
-      set_fact:
-        traefik_src_path: "{{ (setup_gb_dev_env | selectattr('dest', 'equalto', 'traefik') | list)[0].src }}"
-
     - name: Render add_wis2node.sh with home directory
       ansible.builtin.template:
         src: "{{ config_src_path }}/data/wis2node_mqtt.json"
         dest: "{{ docker_user_home }}/config/data/wis2node_mqtt.json"
 
-    - name: Render traefik/dynamic/global.yml with u/p
-      ansible.builtin.template:
-        src: "{{ traefik_src_path }}/dynamic/global.yml"
-        dest: "{{ docker_user_home }}/traefik/dynamic/global.yml"    
 
     - name: Write installation_type to file
       ansible.builtin.copy:

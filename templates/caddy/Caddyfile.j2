@@ -1,0 +1,9 @@
+:80 {
+	root * /srv
+	handle /files/* {
+		file_server
+	}
+	handle {
+		respond 404
+	}
+}

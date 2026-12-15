@@ -1,11 +1,8 @@
 # Setup directries and files
+# Only the application config: traefik and prometheus are deployed by site.yml at the repo root.
 setup_gb_dev_env:
   - src: files_gb_dev/config
     dest: config
-  - src: files_gb_dev/traefik
-    dest: traefik
-  - src: files_gb_dev/prometheus
-    dest: prometheus
 setup_gb_dns: "globalbroker.wis2dev.io"
 setup_gb_mqtt: "mqtts://globalbroker.wis2dev.io"
 setup_gb_id: "io-wis2dev-global-broker"
@@ -53,7 +50,7 @@ docker_relay: "alpine"
 emqx_api_url: "http://localhost:18083/api/v5"
 emqx_api_url_relay: "http://{{ emqx_container_name }}:18083/api/v5"
 emqx_image: "emqx/emqx"
-emqx_version: "5.10"
+emqx_version: "6.2.0"
 emqx_container_name: "emqx"
 emqx_admin_user: "admin"
 emqx_superuser: "superuser"
@@ -73,6 +70,9 @@ emqx_user_rules:
   - action: subscribe
     permission: allow
     topic: config/a/wis2/#
+  - action: subscribe
+    permission: allow
+    topic: replay/a/wis2/#
   - action: all
     permission: deny
     topic: "#"
@@ -103,7 +103,7 @@ redis_node:
 
 # Traefik configuration variables
 traefik_image: "traefik"
-traefik_version: "3.5.0"
+traefik_version: "3.7.6"
 traefik_container_name: "traefik"
 traefik_superuser: "admin"
 #traefik_ip: "{{ docker_subnet.split('/')[0].split('.')[0:3] | join('.') }}.2"
@@ -128,7 +128,7 @@ prometheus_user: "promadmin"
 
 # wis2node configuration variables - these are used in the wis2node.yml file 
 wis2node_image: "golfvert/fakewis2node"
-wis2node_version: "2.1.19"
+wis2node_version: "2.2.1"
 wis2node_container_name: "wis2node"
 
 # wis2benchgb configuration variables - for the container creating a massive number of WNM
@@ -138,5 +138,5 @@ wis2benchgb_container_name: "wis2benchgb"
 
 # wis2benchtools configuration variables - for the container running MQTTX and AB
 wis2benchtools_image: "golfvert/wis2benchtools"
-wis2benchtools_version: "1.0.11"
+wis2benchtools_version: "1.0.12"
 wis2benchtools_container_name: "wis2benchtools"

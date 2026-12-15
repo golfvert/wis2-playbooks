@@ -1,0 +1,24 @@
+services:
+  prometheus:
+    image: {{ prometheus_image }}:{{ prometheus_version }}
+    container_name: prometheus
+    user: "{{ docker_uid }}:{{ docker_gid }}"
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --web.console.libraries=/usr/share/prometheus/console_libraries
+      - --web.console.templates=/usr/share/prometheus/consoles
+      - --web.enable-lifecycle
+      - --web.enable-admin-api
+      - --web.external-url=/prometheus/
+      - --web.route-prefix=/prometheus/
+    volumes:
+      - ./:/etc/prometheus
+      - ./data:/prometheus
+    networks:
+      - {{ docker_network_name }}
+
+networks:
+  {{ docker_network_name }}:
+    external: true

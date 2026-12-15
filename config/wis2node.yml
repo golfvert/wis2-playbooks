@@ -81,16 +81,25 @@
       ignore_errors: true
       when: wis2node_info.container is defined
 
+    - name: Query docker group info from /etc/group
+      ansible.builtin.getent:
+        database: group
+        key: docker
+      register: docker_group_info
+
+    - name: Set docker_user_gid to docker group GID
+      set_fact:
+        docker_user_gid: "{{ docker_group_info.ansible_facts.getent_group['docker'][1] }}"
+
     - name: Query user info from /etc/passwd
       ansible.builtin.getent:
         database: passwd
         key: "{{ docker_user }}"
       register: user_info
-
-    - name: Set uid and gid from user_info
+      
+    - name: Set uid from user_info
       set_fact:
         docker_user_uid: "{{ user_info.ansible_facts.getent_passwd[docker_user][1] }}"
-        docker_user_gid: "{{ user_info.ansible_facts.getent_passwd[docker_user][2] }}"
 
     - name: Deploy wis2node container
       community.docker.docker_container:
@@ -112,3 +121,4 @@
           - name: "{{ docker_network_name }}"
         volumes:
           - "{{ docker_user_home }}/wis2node:/storage"
+          - "/var/run/docker.sock:/var/run/docker.sock"

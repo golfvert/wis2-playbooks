@@ -1,0 +1,21 @@
+services:
+  traefik:
+    image: {{ traefik_image }}:{{ traefik_version }}
+    container_name: traefik
+    hostname: {{ inventory_hostname }}
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "443:443"
+      - "8883:8883"
+    volumes:
+      - ./traefik.yml:/etc/traefik/traefik.yml:ro
+      - ./dynamic:/etc/traefik/dynamic:ro
+      - ./acme.json:/acme.json
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - {{ docker_network_name }}
+
+networks:
+  {{ docker_network_name }}:
+    external: true

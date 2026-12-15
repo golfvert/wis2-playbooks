@@ -1,0 +1,18 @@
+services:
+  wis2benchtools:
+    image: {{ wis2benchtools_image }}:{{ wis2benchtools_version }}
+    container_name: wis2benchtools
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      TZ: Europe/Paris
+      MQTT_CONFIG_BROKER: "{{ trigger_broker_address }}"
+      MQTT_CONFIG_USERNAME: "{{ trigger_broker_user }}"
+      MQTT_CONFIG_TOPIC: "config/#"
+      CENTRE_ID: "{{ wis2benchtools_centre_id }}"
+    networks:
+      - {{ docker_network_name }}
+
+networks:
+  {{ docker_network_name }}:
+    external: true

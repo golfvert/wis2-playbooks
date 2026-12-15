@@ -1,0 +1,16 @@
+# Managed by Ansible
+http:
+  routers:
+    wis2benchgb:
+      entryPoints: [websecure]
+      rule: "PathPrefix(`/bench/`)"
+      service: wis2benchgb
+      middlewares: [auth@file]
+      tls: {}
+  services:
+    wis2benchgb:
+      loadBalancer:
+        servers:
+{% for centre_id in wis2benchgb_centre_ids %}
+          - url: "http://wis2benchgb_{{ loop.index }}:1880"
+{% endfor %}
