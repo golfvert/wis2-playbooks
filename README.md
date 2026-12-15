@@ -5,7 +5,7 @@ Ansible playbooks that deploy the WIS2 (WMO Information System 2.0) Docker test 
 This repository has two parts:
 
 - **The repository root** (this README): the infrastructure. Docker, Traefik, Redis, EMQX, Prometheus, Caddy and the test tools.
-- **[`config/`](config/README.md)**: the application configuration that runs once the infrastructure is up, including registering WIS2 nodes on a Global Broker (`addnode.sh` / `delnode.sh`). It has its own `variables.yml`, `secret.yml` and inventory, and its playbooks are run from inside `config/`.
+- **[`config/`](config/README.md)**: registering WIS2 nodes on a Global Broker (`setup_gb_dev.yml`, `addnode.sh`, `delnode.sh`), once the infrastructure is up. Its playbooks are run from inside `config/`.
 
 One playbook (`site.yml`) serves every installation type. What a host gets is decided by its inventory group, not by which playbooks you run.
 
@@ -45,7 +45,7 @@ group_vars/<type>.yml     services list and type-specific settings
 roles/compose_service     generic deployer used by every service role
 roles/<service>/          one role per service
 templates/<service>/      docker-compose, Traefik dynamic file and config templates
-config/                   application configuration and node registration (separate, see config/README.md)
+config/                   node registration on a Global Broker (see config/README.md)
 ```
 
 ## Prerequisites
@@ -178,6 +178,6 @@ Check the playbook without a host: `ansible-playbook site.yml --syntax-check`.
 - Traefik terminates TLS; services are reachable only through `gbnet`.
 - Use strong MQTT and admin passwords and update images regularly.
 
-## Application configuration
+## Registering nodes on a Global Broker
 
-Registering a node on a Global Broker and the rest of the application configuration are not part of this deployment. They live in [`config/`](config/README.md): `cd config` and follow that README.
+Not part of `site.yml`. After `./deploy.sh <gb>`, `cd config` and follow [config/README.md](config/README.md): `setup_gb_dev.yml` once, then `addnode.sh` / `delnode.sh`.
