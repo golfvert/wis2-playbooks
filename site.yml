@@ -1,0 +1,18 @@
+# Deploys every service listed in `services` (group_vars/<installation_type>.yml) on each host.
+# One tag per service: ansible-playbook site.yml --limit test-node-1 --tags emqx,traefik
+- name: Deploy services
+  hosts: globalbroker_dev:master:local_cache:wis2node
+  become: true
+  gather_facts: true
+  gather_subset: [min]
+  roles:
+    - { role: docker,         tags: docker,         when: "'docker' in services" }
+    - { role: gb_config,      tags: gb_config,      when: "'gb_config' in services" }
+    - { role: traefik,        tags: traefik,        when: "'traefik' in services" }
+    - { role: redis,          tags: redis,          when: "'redis' in services" }
+    - { role: emqx,           tags: emqx,           when: "'emqx' in services" }
+    - { role: caddy,          tags: caddy,          when: "'caddy' in services" }
+    - { role: prometheus,     tags: prometheus,     when: "'prometheus' in services" }
+    - { role: wis2node,       tags: wis2node,       when: "'wis2node' in services" }
+    - { role: wis2benchtools, tags: wis2benchtools, when: "'wis2benchtools' in services" }
+    - { role: wis2benchgb,    tags: wis2benchgb,    when: "'wis2benchgb' in services" }

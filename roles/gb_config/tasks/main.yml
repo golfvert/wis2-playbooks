@@ -1,0 +1,35 @@
+# Shared environment files (~/config/data/globalenv) read by the Global Broker / local cache containers.
+- name: Create the directory
+  ansible.builtin.file:
+    path: "{{ docker_user_home }}/config/data/globalenv"
+    state: directory
+    owner: "{{ docker_user }}"
+    group: "{{ docker_user }}"
+    mode: "0755"
+
+- name: Write the environment files
+  ansible.builtin.copy:
+    content: "{% for k, v in item.value.items() %}{{ k }}={{ v }}\n{% endfor %}"
+    dest: "{{ docker_user_home }}/config/data/globalenv/{{ item.key }}"
+    owner: "{{ docker_user }}"
+    group: "{{ docker_user }}"
+    mode: "0640"
+  loop: "{{ (gb_config_env_files | default({})) | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  no_log: true
+
+- name: Write redis.env and host.env
+  ansible.builtin.copy:
+    content: "{{ item.content }}\n"
+    dest: "{{ docker_user_home }}/config/data/globalenv/{{ item.name }}"
+    owner: "{{ docker_user }}"
+    group: "{{ docker_user }}"
+    mode: "0640"
+  loop:
+    - name: redis.env
+      content: "REDIS_URL=[{% for n in redis_nodes %}{\"host\":\"{{ n.name }}\",\"port\":{{ n.port }}}{{ ',' if not loop.last }}{% endfor %}]"
+    - name: host.env
+      content: "WHOAMI={{ whoami_dns }}"
+  loop_control:
+    label: "{{ item.name }}"

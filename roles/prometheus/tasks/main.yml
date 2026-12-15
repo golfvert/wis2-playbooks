@@ -1,0 +1,12 @@
+- name: Deploy Prometheus
+  ansible.builtin.import_role:
+    name: compose_service
+  vars:
+    svc:
+      name: prometheus
+      traefik: true
+      dirs: [data]
+      ensure_files:
+        - { path: mqtt.json, content: "[]\n" }
+      templates:
+        - { src: prometheus.yml.j2, dest: prometheus.yml, restart: false }

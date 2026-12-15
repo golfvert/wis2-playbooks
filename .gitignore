@@ -1,6 +1,14 @@
+# Infrastructure (repo root)
+inventory.yml
+group_vars/all/secret.yml
+.emqx_erlang_cookie
+
+# Application config (config/)
 secret.yml
-emqx.lic
+config/wis2node/*
 archive.yml
-wis2node/*
-.DS_Store
 play.yml
+
+# Both
+emqx.lic
+.DS_Store

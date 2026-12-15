@@ -1,0 +1,18 @@
+# Managed by Ansible
+http:
+  routers:
+    caddy:
+      entryPoints: [websecure]
+      rule: "PathPrefix(`/storage/`)"
+      service: caddy
+      middlewares: [caddy-strip]
+      tls: {}
+  middlewares:
+    caddy-strip:
+      stripPrefix:
+        prefixes: [/storage]
+  services:
+    caddy:
+      loadBalancer:
+        servers:
+          - url: "http://caddy:80"

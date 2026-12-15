@@ -1,0 +1,50 @@
+# Installs the node registration scripts on a Global Broker (used by addnode.sh / delnode.sh).
+# Run after site.yml (repo root), which deploys the services and writes ~/config/data/globalenv/*.env.
+- name: Install the node registration scripts on the Global Broker
+  hosts: node:globalbroker_dev
+  gather_facts: false
+  become: true
+  vars_files:
+    - variables.yml
+
+  tasks:
+    - name: Install jq
+      ansible.builtin.apt:
+        name: jq
+        state: present
+
+    - name: Create the directories
+      ansible.builtin.file:
+        path: "{{ docker_user_home }}/config/{{ item }}"
+        state: directory
+        owner: "{{ docker_user }}"
+        group: "{{ docker_user }}"
+        mode: "0755"
+      loop: [data, data/env, data/json, data/wis2node]
+
+    - name: Install the scripts
+      ansible.builtin.template:
+        src: "{{ setup_gb_dev_src }}/{{ item }}"
+        dest: "{{ docker_user_home }}/config/{{ item }}"
+        owner: "{{ docker_user }}"
+        group: "{{ docker_user }}"
+        mode: "0755"
+      loop: [add_wis2node.sh, del_wis2node.sh, auto_crud_wis2node.sh]
+
+    - name: Install the per-centre templates
+      ansible.builtin.template:
+        src: "{{ setup_gb_dev_src }}/data/{{ item }}"
+        dest: "{{ docker_user_home }}/config/data/{{ item }}"
+        owner: "{{ docker_user }}"
+        group: "{{ docker_user }}"
+        mode: "0644"
+      loop: [wis2node-docker-compose.yml, wis2node_mqtt.json]
+
+    # Read by addnode.yml and delnode.yml.
+    - name: Write installation_type
+      ansible.builtin.copy:
+        dest: "{{ docker_user_home }}/installation_type"
+        content: "globalbroker_dev"
+        owner: "{{ docker_user }}"
+        group: "{{ docker_user }}"
+        mode: "0644"

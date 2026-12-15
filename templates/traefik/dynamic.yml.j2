@@ -1,0 +1,12 @@
+# Managed by Ansible
+http:
+  routers:
+    traefik:
+      entryPoints: [websecure]
+      rule: "{{ traefik_dashboard_rule }}"
+      service: api@internal
+      middlewares: [auth@file]
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: {{ dns_name }}

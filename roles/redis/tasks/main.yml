@@ -1,0 +1,29 @@
+- name: Deploy Redis
+  ansible.builtin.import_role:
+    name: compose_service
+  vars:
+    svc:
+      name: redis
+
+- name: Check the cluster state
+  become_user: "{{ docker_user }}"
+  ansible.builtin.command: >-
+    docker compose -f {{ docker_user_home }}/redis/docker-compose.yml
+    exec -T {{ redis_nodes[0].name }} redis-cli cluster info
+  register: redis_cluster_info
+  until: redis_cluster_info.rc == 0
+  retries: 10
+  delay: 3
+  changed_when: false
+  when: redis_cluster | bool
+
+- name: Create the cluster
+  become_user: "{{ docker_user }}"
+  ansible.builtin.command: >-
+    docker compose -f {{ docker_user_home }}/redis/docker-compose.yml
+    exec -T {{ redis_nodes[0].name }} redis-cli --cluster create
+    {% for n in redis_nodes %}{{ n.name }}:{{ n.port }} {% endfor %}
+    --cluster-replicas 0 --cluster-yes
+  when:
+    - redis_cluster | bool
+    - "'cluster_state:ok' not in redis_cluster_info.stdout"

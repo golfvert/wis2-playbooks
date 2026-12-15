@@ -1,0 +1,57 @@
+services:
+  emqx:
+    image: {{ emqx_image }}:{{ emqx_version }}
+    container_name: {{ emqx_container_name }}
+    hostname: {{ inventory_hostname }}.{{ emqx_cluster_domain }}
+    user: "{{ docker_uid }}:{{ docker_gid }}"
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      EMQX_DASHBOARD__DEFAULT_USERNAME: "{{ emqx_admin_user }}"
+      EMQX_NODE_NAME: "emqx@{{ inventory_hostname }}.{{ emqx_cluster_domain }}"
+{% if emqx_cluster | bool %}
+      EMQX_CLUSTER__DISCOVERY_STRATEGY: static
+      EMQX_CLUSTER__STATIC__SEEDS: "{% for h in emqx_peers %}emqx@{{ h }}.{{ emqx_cluster_domain }}{{ ',' if not loop.last }}{% endfor %}"
+{% endif %}
+      PATH: "{{ emqx_erts_path }}"
+    volumes:
+      - ./conf/base.hocon:/opt/emqx/etc/base.hocon:ro
+      - ./conf/acl.conf:/opt/emqx/etc/acl.conf:ro
+      - ./conf/authn_users.csv:/opt/emqx/etc/authn_users.csv:ro
+      - ./data:/opt/emqx/data
+      - ./log:/opt/emqx/log
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:18083/status"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging:
+      driver: json-file
+      options:
+        max-size: 10M
+        max-file: "10"
+{% if emqx_expose_api | bool or emqx_mqtt_host_port | string | length > 0 or emqx_cluster | bool %}
+    ports:
+{% if emqx_expose_api | bool %}
+      - "18083:18083"
+{% endif %}
+{% if emqx_mqtt_host_port | string | length > 0 %}
+      - "{{ emqx_mqtt_host_port }}:1883"
+{% endif %}
+{% if emqx_cluster | bool %}
+      - "4370:4370"
+      - "5369:5369"
+{% endif %}
+{% endif %}
+{% if emqx_cluster | bool %}
+    extra_hosts:
+{% for h in emqx_peers | reject('equalto', inventory_hostname) %}
+      - "{{ h }}.{{ emqx_cluster_domain }}:{{ lookup('ansible.builtin.pipe', 'python3 -c \"import socket,sys;print(socket.gethostbyname(sys.argv[1]))\" ' ~ (hostvars[h].ansible_host | default(h))) }}"
+{% endfor %}
+{% endif %}
+    networks:
+      - {{ docker_network_name }}
+
+networks:
+  {{ docker_network_name }}:
+    external: true

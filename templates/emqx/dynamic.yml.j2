@@ -1,0 +1,26 @@
+# Managed by Ansible
+tcp:
+  routers:
+    emqx-mqtt:
+      entryPoints: [mqtts]
+      rule: "HostSNI(`*`)"
+      service: emqx-mqtt
+      tls: {}
+  services:
+    emqx-mqtt:
+      loadBalancer:
+        servers:
+          - address: "{{ emqx_container_name }}:1883"
+
+http:
+  routers:
+    emqx-ws:
+      entryPoints: [websecure]
+      rule: "PathPrefix(`/mqtt`)"
+      service: emqx-ws
+      tls: {}
+  services:
+    emqx-ws:
+      loadBalancer:
+        servers:
+          - url: "http://{{ emqx_container_name }}:8083"

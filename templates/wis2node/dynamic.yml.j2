@@ -1,0 +1,14 @@
+# Managed by Ansible
+http:
+  routers:
+    wis2node:
+      entryPoints: [websecure]
+      rule: "PathPrefix(`/admin/`) || PathPrefix(`/metrics`)"
+      service: wis2node
+      middlewares: [auth@file]
+      tls: {}
+  services:
+    wis2node:
+      loadBalancer:
+        servers:
+          - url: "http://wis2node:1880"

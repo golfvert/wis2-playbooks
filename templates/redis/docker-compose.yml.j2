@@ -1,0 +1,31 @@
+services:
+{% for n in redis_nodes %}
+  {{ n.name }}:
+    image: {{ redis_image }}:{{ redis_version }}
+    container_name: {{ n.name }}
+    restart: unless-stopped
+    command:
+      - redis-server
+      - --port
+      - "{{ n.port }}"
+      - --cluster-enabled
+      - "{{ 'yes' if redis_cluster | bool else 'no' }}"
+{% if redis_cluster | bool %}
+      - --cluster-config-file
+      - nodes.conf
+      - --cluster-node-timeout
+      - "5000"
+{% endif %}
+      - --appendonly
+      - "no"
+      - --save
+      - ""
+      - --bind
+      - 0.0.0.0
+    networks:
+      - {{ docker_network_name }}
+{% endfor %}
+
+networks:
+  {{ docker_network_name }}:
+    external: true

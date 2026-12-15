@@ -1,0 +1,14 @@
+# Used by setup_gb_dev.yml, addnode.yml and delnode.yml.
+# The infrastructure itself is configured in group_vars/ at the repo root.
+
+# Source of the scripts and templates installed on the Global Broker
+setup_gb_dev_src: files_gb_dev/config
+
+# Rendered into the per-centre templates
+setup_gb_id: "io-wis2dev-global-broker"            # same value as gb_id in group_vars/globalbroker_dev.yml
+setup_gb_antiloop_version: "golfvert/wis2gb:6.0.1"
+
+# Must match group_vars/all/vars.yml
+docker_user: gbnode
+docker_user_home: "/home/{{ docker_user }}"
+docker_network_name: gbnet

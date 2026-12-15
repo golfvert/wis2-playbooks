@@ -1,216 +1,183 @@
 # WIS2 Test Environment Deployment
 
-Ansible playbooks for deploying WIS2 (WMO Information System 2.0) test infrastructure. Automates deployment of MQTT brokers, monitoring, test nodes, and supporting services across multiple hosts.
+Ansible playbooks that deploy the WIS2 (WMO Information System 2.0) Docker test infrastructure: MQTT brokers, reverse proxy / TLS, Redis, monitoring, fake WIS2 nodes and test tools.
+
+This repository has two parts:
+
+- **The repository root** (this README): the infrastructure. Docker, Traefik, Redis, EMQX, Prometheus, Caddy and the test tools.
+- **[`config/`](config/README.md)**: registering WIS2 nodes on a Global Broker (`setup_gb_dev.yml`, `addnode.sh`, `delnode.sh`), once the infrastructure is up. Its playbooks are run from inside `config/`.
+
+One playbook (`site.yml`) serves every installation type. What a host gets is decided by its inventory group, not by which playbooks you run.
 
 ## Architecture
 
-Three deployment types:
+Installation types (= inventory groups):
 
-1. **Global Broker (GB)** - Central MQTT broker aggregating messages from multiple WIS2 nodes
-2. **WIS2 Node** - Individual 'fake' WIS2 nodes connecting to Global Broker
-3. **Master Node** - For configuration message propagation to the Fake WIS2 nodes
+| Type | Purpose | Services |
+|------|---------|----------|
+| `globalbroker_dev` | Global Broker: central MQTT broker aggregating WIS2 nodes | docker, gb_config, traefik, redis, emqx, prometheus |
+| `wis2node` | Fake WIS2 node with test tools (hosts named `test-node-<N>`) | docker, traefik, redis, emqx, caddy, wis2node, wis2benchtools, wis2benchgb |
+| `local_cache` | Local cache | docker, gb_config, traefik, redis, emqx, prometheus |
+| `master` | Configuration message propagation to the fake nodes | docker, traefik, emqx |
 
-All deployments use Docker containers, Traefik for reverse proxy/TLS, EMQX for MQTT, and Redis for caching.
+The list lives in `group_vars/<type>.yml` (`services:`). Edit it to change what a type gets.
+
+How it is built:
+
+- **Every container is a docker compose project** in `/home/gbnode/<service>/` (`docker-compose.yml` + `.env`, mode 0600). You can always restart one locally on the target: `cd ~/emqx && docker compose up -d`.
+- **Traefik uses two providers.** Services deployed by `site.yml` are routed by files: static config in `~/traefik/traefik.yml`, shared middlewares in `~/traefik/dynamic/global.yml`, and one `~/traefik/dynamic/<service>.yml` per service, with backends addressed by container name. Containers started outside `site.yml` are routed by Docker labels (`traefik.enable=true`; `exposedByDefault` is off). An example is the per-centre containers that `config/` `add_wis2node.sh` creates on a Global Broker. Those labels can use the file middlewares, e.g. `auth@file`.
+- **EMQX is configured from files** (`base.hocon`, `acl.conf`, `authn_users.csv`), never through REST/curl.
+- All containers share the external Docker network `gbnet` (`172.30.0.0/16`) and use `restart: unless-stopped`.
+
+```
+Internet -> Traefik (80, 443, 8883) -> gbnet -> EMQX, Redis, Prometheus, Caddy, applications
+```
+
+Repository layout:
+
+```
+site.yml                  single play, one tagged role per service
+deploy.sh                 short syntax: ./deploy.sh <host|group> [service...]
+inventory.yml             your hosts (git-ignored, copy from inventory.example.yml)
+group_vars/all/vars.yml   versions and defaults for everything
+group_vars/all/secret.yml credentials (git-ignored, copy from secret.yml.example)
+group_vars/<type>.yml     services list and type-specific settings
+roles/compose_service     generic deployer used by every service role
+roles/<service>/          one role per service
+templates/<service>/      docker-compose, Traefik dynamic file and config templates
+config/                   node registration on a Global Broker (see config/README.md)
+```
 
 ## Prerequisites
 
-- Ansible control machine (Debian-like OS or macOS)
-- Target nodes running Debian-like OS
-- DNS records configured for all target hosts
-- `inventory.yml` - host definitions
-- `variables.yml` - environment-specific configuration
-- `secret.yml` - credentials and tokens (create from example, never commit)
+- Control machine with Ansible (Linux or macOS) and Python 3 with `bcrypt` (`pip install bcrypt`; used to hash the Traefik / Prometheus passwords locally).
+- Targets: Debian-like OS, an `ansible` user with sudo, SSH access.
+- DNS records for every target host. Traefik gets Let's Encrypt certificates through the DNS-01 challenge (Infomaniak or Gandi; set `traefik_dns_provider`).
+- `ansible-galaxy collection install -r requirements.yml` (community.docker >= 3.10).
 
-Tested with:
-- Ansible master on Debian-like OS and macOS
-- Ansible nodes on Debian-like OS
+## Setup
 
-## Configuration Files
+```bash
+cp inventory.example.yml inventory.yml
+cp group_vars/all/secret.yml.example group_vars/all/secret.yml
+$EDITOR inventory.yml group_vars/all/secret.yml
+ansible-galaxy collection install -r requirements.yml
+```
 
-### variables.yml
-Central configuration for all playbooks. Contains service versions, Docker network settings, container names, and deployment-specific parameters. Modify variables prefixed with playbook names (setup_gb_, docker_, etc.) according to your environment.
+**inventory.yml**: put each host in exactly one group (the installation type). `dns_name` is required. `wis2node` hosts must be named `test-node-<N>`.
 
-### secret.yml
-Sensitive credentials: EMQX passwords, DNS provider tokens (for Let's Encrypt), Traefik dashboard password. Create from example.
-
-### inventory.yml
-Ansible inventory defining target hosts.
-
-Structure:
 ```yaml
-node:
+globalbroker_dev:
   hosts:
-    target:
-      ansible_host: 192.168.192.192
+    gb1:
+      ansible_host: 192.168.0.10
       ansible_user: ansible
-      dns_name: target.mydomain.com
-    test-node-25:
-      ansible_host: 192.168.168.168
+      dns_name: globalbroker.mydomain.org
+wis2node:
+  hosts:
+    test-node-1:
+      ansible_host: 192.168.0.21
       ansible_user: ansible
-      dns_name: test-node-25.mydomain.com
+      dns_name: test-node-1.mydomain.org
 ```
 
-Group must be `node`. The `dns_name` field is required for Let's Encrypt certificate generation. Create as many entries as needed.
+**secret.yml**: EMQX admin / superuser / user passwords, DNS provider token, Traefik dashboard and Prometheus passwords. Never commit it.
 
-## Certificate Management
+**Settings to review** in `group_vars/all/vars.yml` and the type file: image versions, `traefik_acme_email`, `traefik_acme_staging` (true while testing, to avoid Let's Encrypt rate limits), `traefik_dns_provider`, `redis_cluster` / `redis_nodes`, `emqx_cluster`.
 
-Traefik handles automatic Let's Encrypt certificates via DNS-01 challenge. Currently configured for Infomaniak DNS provider. If using different provider, modify `traefik.yml` playbook and `files_*/traefik/traefik.yml` configuration. DNS provider token required in `secret.yml`.
+## Deploying
 
-## Deployment Sequences
-
-### 1. Global Broker (Single Server)
+Whole host (everything in its type's `services` list, in the right order):
 
 ```bash
-ansible-playbook docker.yml
-ansible-playbook setup_gb_dev.yml
-ansible-playbook traefik.yml
-ansible-playbook redis.yml
-ansible-playbook emqx_bridge_mode.yml
-ansible-playbook prometheus.yml
+./deploy.sh gb1
+./deploy.sh test-node-3
+./deploy.sh wis2node          # every host of a group
 ```
 
-Result: Functional Global Broker.
-
-### 2. WIS2 Node with Testing Tools
+One or several services only:
 
 ```bash
-ansible-playbook docker.yml
-ansible-playbook setup_wis2node.yml
-ansible-playbook traefik.yml
-ansible-playbook redis.yml
-ansible-playbook emqx_bridge_mode.yml
-ansible-playbook caddy.yml
-ansible-playbook wis2node.yml
-ansible-playbook wis2benchtools.yml
-ansible-playbook wis2benchgb.yml
+./deploy.sh test-node-3 emqx
+./deploy.sh test-node-3 traefik emqx
 ```
 
-Or use helper script:
-```bash
-./ansible-test-node.sh test-node-X
-```
+`deploy.sh` is just `ansible-playbook site.yml --limit <target> --tags <services>`. Use that directly if you prefer, with any Ansible option (`--check`, `-v`, ...).
 
-Result: Functional WIS2 node with testing tools.
+Available tags: `docker`, `gb_config`, `traefik`, `redis`, `emqx`, `caddy`, `prometheus`, `wis2node`, `wis2benchtools`, `wis2benchgb`. A tag only runs if the service is in the host's `services` list.
 
-### 3. Add Node to Existing Global Broker
+### Typical results
 
-Deploy the node first (sequence 2), then register with GB:
-```bash
-./add_wis2node.sh test-node-X
-```
+- **Global Broker**: `./deploy.sh gb1`
+- **WIS2 node with test tools**: `./deploy.sh test-node-X`
 
-## Helper Scripts
+Roles are idempotent. Re-running changes nothing unless a template, a value or an image version changed.
 
-### ansible-test-node.sh
-Automates full WIS2 node deployment sequence with single command.
-```bash
-./ansible-test-node.sh <node-name>
-```
+## Updating
 
-### addnode.sh
-Registers existing WIS2 node with Global Broker (establishes MQTT bridge).
-In wis2node directory, create or modify a file called xy-example.env (xy-example is the effective centre-id for the remote WIS2 Node)
-In this file:
+- **Image version**: change it in `group_vars/all/vars.yml`, then `./deploy.sh <host> <service>`. Containers are recreated, volumes are kept.
+- **Config change** (a template or variable): re-run the service. If a mounted config file changed, the project is restarted.
+- **Force recreate / re-pull**: `ansible-playbook site.yml --limit <host> --tags <service> -e compose_recreate=always` (or `-e compose_pull=always`). `deploy.sh` does not forward extra options.
+- **Add a node**: add the host to `inventory.yml` in the right group, then `./deploy.sh <host>`.
+- **Remove a node**: on the host, `cd ~/<service> && docker compose down` for each service, then remove it from the inventory.
 
-```
-MQTT_SUB_BROKER=mqtt://mybroker.example.xy      # This is the URL of the local broker of the WIS2 Node. If needed :456 can be added at the end of the URL if the post used in not the standard one.
-MQTT_SUB_USERNAME=username
-MQTT_SUB_PASSWORD=password
-MQTT_SUB_TOPIC=origin/a/wis2/xy-example/#       # This is the topic to subscribe to. Depending on the role of the remote Node (Global Cache, Global Broker,...) or the WIS2 Node itself, the subscription can be adapted. Multiple topics can be entered. 
-CENTRE_ID=xy-example                            # This must be the official centre-id of the remote WIS2 Node
-MSG_CHECK_OPTION=discard                        # The three options can either have the value no, verify, discard. When no - the verification feature is disabled, verify - checks the conformance but let the message go through, discard - check the conformance and discard offending WNM
-TOPIC_CHECK_OPTION=verify                       # MSG_CHECK_OPTION = conformance to WNM specifications, TOPIC_CHECK_OPTION = conformance to the WTH specifications, METADATA_CHECK_OPTION = existence of a metadata for a particluar topic
-METADATA_CHECK_OPTION=verify
-```
+## Service notes
+
+### Traefik
+Dashboard at the host's `dns_name` (or `traefik_dashboard_rule`), protected by basic auth. All per-service routes are plain files in `~/traefik/dynamic/`: edit one on the target and Traefik reloads it without a restart. `acme.json` is kept at mode 0600.
+
+### EMQX
+Users and ACL come from `authn_users.csv` and `acl.conf`. EMQX imports the user file **only into an empty database**, so after changing users or passwords run:
 
 ```bash
-./addnode.sh <node-name>
+ansible-playbook site.yml --limit gb1 --tags emqx -e emqx_wipe_data=true
 ```
 
-Requires node environment file: `wis2node/<node-name>.env`
+Clustering is off by default (`emqx_cluster: false`). Set it to `true` to cluster all hosts of the same type; this needs a licence file `emqx.lic` next to `site.yml` for EMQX >= 5.9. A shared Erlang cookie is generated once and stored in `.emqx_erlang_cookie` (git-ignored).
 
-### delnode.sh
-Unregisters WIS2 node with Global Broker (remove MQTT bridge).
+### Redis
+Standalone by default. With `redis_cluster: true` and a `redis_nodes` list the cluster is created automatically when `cluster_state:ok` is not reported.
 
-```bash
-./delnode.sh <node-name>
-```
+### Caddy / Prometheus
+Routes: Caddy `/storage/` (serves `~/wis2node/files` only), Prometheus `/prometheus/` (basic auth).
 
-Requires node environment file: `wis2node/<node-name>.env`
+### Test tools (wis2node type)
+`wis2node` is exposed under `/admin/` and `/metrics`, `wis2benchtools` under `/wis2tools/`, `wis2benchgb` (two instances, load-balanced) under `/bench/`.
 
-## Centre ID Allocation
+## Centre ID allocation
 
-Unique centre_id values computed from hostname to prevent collisions. Servers must use DNS pattern `test-node-X.mydomain.com` where X is integer. In the current setup X is 1, 2, 3, 4 or 5.
+Unique centre IDs are computed from the host name, which must follow `test-node-<N>`:
 
-| Component | Pattern | test-node-1 | test-node-2 |
+| Component | Formula | test-node-1 | test-node-2 |
 |-----------|---------|-------------|-------------|
-| wis2node | X + 10 | 11 | 12 |
-| wis2benchgb (instance 1) | (X-1) * 40 + 100 | 100 | 140 |
-| wis2benchgb (instance 2) | (X-1) * 40 + 120 | 120 | 160 |
-| wis2benchtools | X + 999 | 1000 | 1001 |
-
-Centre IDs used in MQTT topics and data metadata.
-
-## Network Architecture
-
-Services communicate via custom Docker bridge network (default: `gbnet`, subnet: `172.30.0.0/16`):
-
-```
-Internet → Traefik (80, 443) → gbnet → Services (EMQX, Redis, Prometheus, Caddy, applications)
-```
-
-Traefik provides routing and TLS termination. Internal services not directly exposed.
+| wis2node | N + 10 | 11 | 12 |
+| wis2benchgb (instance 1) | (N-1) * 40 + 100 | 100 | 140 |
+| wis2benchgb (instance 2) | (N-1) * 40 + 120 | 120 | 160 |
+| wis2benchtools | N + 999 | 1000 | 1001 |
 
 ## Troubleshooting
 
-Check deployed services:
+On the target, as `gbnode` (or via `ansible <host> -m shell -a "..."`):
+
 ```bash
-ansible node -i inventory.yml -m shell -a "docker ps"
+docker ps
+docker logs emqx
+cd ~/emqx && docker compose ps          # each service is a compose project
+cd ~/emqx && docker compose up -d       # restart it locally
+docker network inspect gbnet
+ls ~/traefik/dynamic                    # one file per service + global.yml
 ```
 
-View service logs:
-```bash
-ansible node -i inventory.yml -m shell -a "docker logs <container_name>"
-```
+Certificate problems: check that DNS resolves, that the DNS provider token in `secret.yml` is valid, and that `~/traefik/acme.json` is mode 0600. Use `traefik_acme_staging: true` while testing.
 
-Check installation type:
-```bash
-ansible node -i inventory.yml -m shell -a "cat /home/gbnode/installation_type"
-```
+Check the playbook without a host: `ansible-playbook site.yml --syntax-check`.
 
-Verify Docker network:
-```bash
-ansible node -i inventory.yml -m shell -a "docker network inspect gbnet"
-```
+## Security notes
 
-Certificate issues:
-- Verify DNS records resolve correctly
-- Check DNS provider token in `secret.yml`
-- Ensure `traefik/acme.json` has 600 permissions
+- Credentials live only in `secret.yml` and the 0600 `.env` files; both are git-ignored.
+- Traefik terminates TLS; services are reachable only through `gbnet`.
+- Use strong MQTT and admin passwords and update images regularly.
 
-## Maintenance
+## Registering nodes on a Global Broker
 
-### Update Service Version
-1. Edit version in `variables.yml`
-2. Re-run service playbook
-3. Old container stopped, new version deployed
-4. Volumes persist (no data loss)
-
-### Add New Node
-1. Add host to `inventory.yml`
-2. Run WIS2 node deployment sequence
-3. Run `addnode.yml` to register with GB
-
-### Remove Node
-1. Stop containers on target host
-2. Remove from `inventory.yml`
-3. Update GB MQTT bridge configuration if needed
-
-## Security Notes
-
-- All credentials in `secret.yml` (never commit)
-- Traefik provides TLS termination
-- Services isolated via Docker network
-- Strong passwords required for MQTT and admin interfaces
-- Regular container image updates recommended
-
+Not part of `site.yml`. After `./deploy.sh <gb>`, `cd config` and follow [config/README.md](config/README.md): `setup_gb_dev.yml` once, then `addnode.sh` / `delnode.sh`.

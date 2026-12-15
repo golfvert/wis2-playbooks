@@ -1,0 +1,155 @@
+# Deploys one service as a docker compose project in ~/<svc.name>, so it can be managed locally with
+#   docker compose -f ~/<name>/docker-compose.yml up -d | restart | logs
+# Caller passes `svc`:
+#   name          project/directory name (required)
+#   env           dict written to ~/<name>/.env (mode 0600), reference it with `env_file: .env`
+#   dirs          sub-directories of ~/<name> to create
+#   ensure_files  [{path, content?, mode?}] created if missing, never overwritten
+#   templates     [{src, dest, mode?, restart?}] src is under templates/<name>/, dest under ~/<name>;
+#                 a change restarts the project unless restart: false
+#   traefik       true => templates/<name>/dynamic.yml.j2 is written to {{ traefik_dynamic_dir }}/<name>.yml
+# templates/<name>/docker-compose.yml.j2 is always rendered.
+
+- name: Look up the Docker user and group ids
+  ansible.builtin.getent:
+    database: "{{ item.db }}"
+    key: "{{ item.key }}"
+  loop:
+    - { db: passwd, key: "{{ docker_user }}" }
+    - { db: group, key: docker }
+  loop_control:
+    label: "{{ item.db }}"
+
+- name: Set docker_uid, docker_gid and docker_group_gid
+  ansible.builtin.set_fact:
+    docker_uid: "{{ ansible_facts.getent_passwd[docker_user][1] }}"
+    docker_gid: "{{ ansible_facts.getent_passwd[docker_user][2] }}"
+    docker_group_gid: "{{ ansible_facts.getent_group['docker'][1] }}"
+
+- name: Create the service directories
+  ansible.builtin.file:
+    path: "{{ docker_user_home }}/{{ svc.name }}/{{ item }}"
+    state: directory
+    owner: "{{ docker_user }}"
+    group: "{{ docker_user }}"
+    mode: "0755"
+  loop: "{{ [''] + (svc.dirs | default([])) }}"
+
+- name: Create the Traefik dynamic directory
+  ansible.builtin.file:
+    path: "{{ traefik_dynamic_dir }}"
+    state: directory
+    owner: "{{ docker_user }}"
+    group: "{{ docker_user }}"
+    mode: "0755"
+  when: svc.traefik | default(false)
+
+- name: Create missing files
+  ansible.builtin.copy:
+    content: "{{ item.content | default('') }}"
+    dest: "{{ docker_user_home }}/{{ svc.name }}/{{ item.path }}"
+    owner: "{{ docker_user }}"
+    group: "{{ docker_user }}"
+    mode: "{{ item.mode | default('0644') }}"
+    force: false
+  loop: "{{ svc.ensure_files | default([]) }}"
+  loop_control:
+    label: "{{ item.path }}"
+
+- name: Write the environment file
+  ansible.builtin.copy:
+    content: "{% for k, v in svc.env.items() %}{{ k }}='{{ v }}'\n{% endfor %}"
+    dest: "{{ docker_user_home }}/{{ svc.name }}/.env"
+    owner: "{{ docker_user }}"
+    group: "{{ docker_user }}"
+    mode: "0600"
+  no_log: true
+  when: svc.env is defined
+
+- name: Render the configuration files
+  ansible.builtin.template:
+    src: "{{ playbook_dir }}/templates/{{ svc.name }}/{{ item.src }}"
+    dest: "{{ docker_user_home }}/{{ svc.name }}/{{ item.dest }}"
+    owner: "{{ docker_user }}"
+    group: "{{ docker_user }}"
+    mode: "{{ item.mode | default('0644') }}"
+  loop: "{{ svc.templates | default([]) }}"
+  loop_control:
+    label: "{{ item.dest }}"
+  register: svc_templates
+
+- name: Render docker-compose.yml
+  ansible.builtin.template:
+    src: "{{ playbook_dir }}/templates/{{ svc.name }}/docker-compose.yml.j2"
+    dest: "{{ docker_user_home }}/{{ svc.name }}/docker-compose.yml"
+    owner: "{{ docker_user }}"
+    group: "{{ docker_user }}"
+    mode: "0644"
+
+- name: Render the Traefik dynamic configuration
+  ansible.builtin.template:
+    src: "{{ playbook_dir }}/templates/{{ svc.name }}/dynamic.yml.j2"
+    dest: "{{ traefik_dynamic_dir }}/{{ svc.name }}.yml"
+    owner: "{{ docker_user }}"
+    group: "{{ docker_user }}"
+    mode: "0644"
+  when: svc.traefik | default(false)
+
+# Containers created by an older deployment (another or no compose project) would block
+# the same container_name: remove them, but never those of this project.
+- name: Read the container names of the project
+  become_user: "{{ docker_user }}"
+  ansible.builtin.command:
+    cmd: docker compose -f {{ docker_user_home }}/{{ svc.name }}/docker-compose.yml config --format json
+  register: svc_config
+  changed_when: false
+  check_mode: false
+
+- name: Find containers with these names owned by another project
+  become_user: "{{ docker_user }}"
+  ansible.builtin.command:
+    argv:
+      - docker
+      - ps
+      - -a
+      - --filter
+      - "name=^/{{ item }}$"
+      - --format
+      - "{% raw %}{{.ID}} {{.Label \"com.docker.compose.project\"}}{% endraw %}"
+  loop: "{{ (svc_config.stdout | from_json).services.values() | selectattr('container_name', 'defined') | map(attribute='container_name') | list }}"
+  register: svc_foreign
+  changed_when: false
+  check_mode: false
+
+- name: Remove them
+  become_user: "{{ docker_user }}"
+  ansible.builtin.command:
+    argv: [docker, rm, -f, "{{ item.stdout.split()[0] }}"]
+  loop: "{{ svc_foreign.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when:
+    - item.stdout | length > 0
+    - (item.stdout.split()[1:] | first | default('')) != svc.name
+
+- name: Start or update the compose project
+  become_user: "{{ docker_user }}"
+  community.docker.docker_compose_v2:
+    project_src: "{{ docker_user_home }}/{{ svc.name }}"
+    state: present
+    pull: "{{ compose_pull }}"
+    recreate: "{{ compose_recreate }}"
+    remove_orphans: true
+    wait: true
+    wait_timeout: 180
+  register: svc_up
+
+- name: Restart when a mounted file changed under unchanged containers
+  become_user: "{{ docker_user }}"
+  community.docker.docker_compose_v2:
+    project_src: "{{ docker_user_home }}/{{ svc.name }}"
+    state: restarted
+  when:
+    - not svc_up.changed
+    - svc_templates.results | selectattr('changed') | map(attribute='item')
+      | map(attribute='restart', default=true) | select | list | length > 0

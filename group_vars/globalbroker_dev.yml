@@ -1,0 +1,22 @@
+installation_type: globalbroker_dev
+services: [docker, gb_config, traefik, redis, emqx, prometheus]
+
+redis_cluster: true
+redis_nodes:
+  - { name: redis-node-0, port: 6379 }
+  - { name: redis-node-1, port: 6379 }
+  - { name: redis-node-2, port: 6379 }
+
+traefik_acme_staging: true
+whoami_dns: globalbroker.wis2dev.io
+gb_id: io-wis2dev-global-broker
+gb_config_env_files:
+  globalbroker.env:
+    MQTT_PUB_BROKER: "mqtt://{{ emqx_container_name }}"
+    MQTT_PUB_USERNAME: "{{ emqx_superuser }}"
+    MQTT_PUB_PASSWORD: "{{ emqx_superuser_password }}"
+    GB_ID: "{{ gb_id }}"
+  globalurl.env:
+    GDC_URL: https://wmo-im.github.io/wis2-guide/gdc-all-channels-latest.txt
+    TOPIC_URL: https://raw.githubusercontent.com/golfvert/wis2-topic-hierarchy/main/earth-system-discipline-and-below.md5.txt
+    SCHEMA_URL: https://raw.githubusercontent.com/golfvert/wis2-topic-hierarchy/main/wis2-notification-message.json

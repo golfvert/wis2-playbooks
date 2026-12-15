@@ -1,0 +1,4 @@
+user_id,password,is_superuser
+{% for u in emqx_user_list -%}
+{{ u.user_id }},{{ u.password }},{{ 'true' if u.is_superuser else 'false' }}
+{% endfor -%}

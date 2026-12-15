@@ -1,0 +1,81 @@
+# ---- Docker host ----
+docker_user: gbnode
+docker_user_home: "/home/{{ docker_user }}"
+docker_subnet: 172.30.0.0/16
+docker_gateway: 172.30.0.1
+docker_network_name: gbnet
+traefik_dynamic_dir: "{{ docker_user_home }}/traefik/dynamic"
+
+# compose behaviour. Override per run: -e compose_recreate=always
+compose_pull: missing
+compose_recreate: auto
+
+# Used by WHOAMI in the GB env files.
+whoami_dns: "{{ dns_name }}"
+
+# ---- Images ----
+traefik_image: traefik
+traefik_version: "3.7.6"
+redis_image: redis
+redis_version: "8.2.2-alpine3.22"
+emqx_image: emqx/emqx
+emqx_version: "6.2.0"
+caddy_image: caddy
+caddy_version: "2.10-alpine"
+prometheus_image: prom/prometheus
+prometheus_version: "v3.6.0"
+wis2node_image: golfvert/fakewis2node
+wis2node_version: "2.2.1"
+wis2benchgb_image: golfvert/wis2benchgb
+wis2benchgb_version: "2.0.8"
+wis2benchtools_image: golfvert/wis2benchtools
+wis2benchtools_version: "1.0.12"
+
+# ---- Traefik ----
+traefik_superuser: admin
+traefik_acme_email: admin@wis2dev.io
+traefik_acme_staging: false
+traefik_dns_provider: infomaniak
+traefik_dns_env:
+  infomaniak:
+    INFOMANIAK_ACCESS_TOKEN: "{{ infomaniak_token }}"
+  gandiv5:
+    GANDIV5_PERSONAL_ACCESS_TOKEN: "{{ gandi_token }}"
+traefik_dashboard_rule: "PathPrefix(`/dashboard`) || PathPrefix(`/api`)"
+
+# ---- EMQX ----
+emqx_container_name: emqx
+emqx_admin_user: admin
+emqx_superuser: superuser
+emqx_user: everyone
+emqx_cluster: false                # true = all hosts of the installation_type group form one cluster
+emqx_peers: "{{ groups[installation_type] if emqx_cluster | bool else [inventory_hostname] }}"
+emqx_expose_api: true
+emqx_mqtt_host_port: ""            # e.g. 1884 to publish plain MQTT on the host
+emqx_cluster_domain: cluster.local # only needs to look like an FQDN (Erlang longnames)
+emqx_local_licence_file: "{{ playbook_dir }}/emqx.lic"
+emqx_erts_path: "/opt/emqx/erts-16.3/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+emqx_wipe_data: false              # -e emqx_wipe_data=true to re-bootstrap users/ACL from the files
+emqx_user_rules:
+  - { action: subscribe, permission: allow, topic: "cache/a/wis2/#" }
+  - { action: subscribe, permission: allow, topic: "origin/a/wis2/#" }
+  - { action: subscribe, permission: allow, topic: "monitor/a/wis2/#" }
+  - { action: subscribe, permission: allow, topic: "cache/a/wigos/#" }
+  - { action: subscribe, permission: allow, topic: "origin/a/wigos/#" }
+  - { action: subscribe, permission: allow, topic: "monitor/a/wigos/#" }
+  - { action: subscribe, permission: allow, topic: "config/a/wis2/#" }
+  - { action: subscribe, permission: allow, topic: "replay/a/wis2/#" }
+  - { action: all, permission: deny, topic: "#" }
+emqx_user_list:
+  - { user_id: "{{ emqx_user }}", password: "{{ emqx_user_password }}", is_superuser: false }
+  - { user_id: "{{ emqx_superuser }}", password: "{{ emqx_superuser_password }}", is_superuser: true }
+
+# ---- Redis (overridden per type) ----
+redis_cluster: false
+redis_nodes:
+  - { name: redis, port: 6379 }
+
+# ---- Others ----
+prometheus_user: promadmin
+trigger_broker_address: "mqtts://master.wis2dev.io"
+trigger_broker_user: superuser

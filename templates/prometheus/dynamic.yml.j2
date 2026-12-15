@@ -1,0 +1,14 @@
+# Managed by Ansible
+http:
+  routers:
+    prometheus:
+      entryPoints: [websecure]
+      rule: "PathPrefix(`/prometheus/`)"
+      service: prometheus
+      middlewares: [auth_prometheus@file]
+      tls: {}
+  services:
+    prometheus:
+      loadBalancer:
+        servers:
+          - url: "http://prometheus:9090"
